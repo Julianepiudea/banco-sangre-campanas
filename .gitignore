@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.vite/
+*.log
+.env*
+# Los datos reales nunca van en este repositorio público
+datos-iniciales/
+respaldo-*.json
+*.csv
