@@ -1,0 +1,11 @@
+{
+  "name": "Campañas · Banco de Sangre Labmédico",
+  "short_name": "Campañas BS",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#FBF7F3",
+  "theme_color": "#9A2128",
+  "lang": "es-CO",
+  "icons": [{ "src": "gota.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
