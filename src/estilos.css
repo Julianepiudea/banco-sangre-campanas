@@ -422,7 +422,7 @@ input[type='checkbox'] { width: 19px; height: 19px; accent-color: var(--vino); f
 .exp-titulo p::first-letter { text-transform: uppercase; }
 .exp-meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
 .pestanas { display: flex; gap: 2px; border-bottom: 1px solid var(--linea); margin-bottom: 20px; overflow-x: auto; scrollbar-width: none; }
-.pestana { display: flex; align-items: center; gap: 7px; padding: 11px 14px; font-weight: 550; color: var(--tinta-2); border-bottom: 2.5px solid transparent; margin-bottom: -1px; white-space: nowrap; transition: color 160ms var(--std), border-color 200ms var(--std); }
+.pestana { display: flex; align-items: center; gap: 6px; padding: 11px 10px; font-weight: 550; color: var(--tinta-2); border-bottom: 2.5px solid transparent; margin-bottom: -1px; white-space: nowrap; transition: color 160ms var(--std), border-color 200ms var(--std); }
 .pestana:hover { color: var(--tinta); }
 .pestana.activa { color: var(--acento); border-color: var(--acento); font-weight: 650; }
 .pest-ok { color: var(--bien); display: inline-flex; }
