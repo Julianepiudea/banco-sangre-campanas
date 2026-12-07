@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useEstado } from '../App.jsx'
 import { Etiqueta, Gota, Icon, Segmentos, useAviso, Vacio } from '../ui.jsx'
-import { avance, estadoCampana, fechaLarga, hora12, horario, hoyISO, nombreMes } from '../lib/rules.js'
+import { avance, estaCerrada, estadoCampana, fechaLarga, hora12, horario, hoyISO, nombreMes } from '../lib/rules.js'
 import { csvSihevi, descargar } from '../lib/export.js'
 import { FormularioCampana } from './FormularioCampana.jsx'
 
@@ -34,7 +34,8 @@ export function Calendario({ store }) {
   const [form, setForm] = useState(null)
   const [arrastrando, setArrastrando] = useState(null)
   const [sobre, setSobre] = useState(null)
-  const editable = !store.soloLectura()
+  const editable = store.puede('programar')
+  const reprograma = store.puede('editar')
   const personal = config.data.personal ?? []
 
   const todas = useMemo(() => Object.values(campanas).map((r) => r.data).sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.horaInicio ?? '').localeCompare(b.horaInicio ?? '')), [campanas])
@@ -113,7 +114,7 @@ export function Calendario({ store }) {
                     <span>{Number(fecha.slice(8))}</span>
                     {editable && <button className="cal-mas" onClick={() => setForm({ fecha })} aria-label={`Programar el ${fechaLarga(fecha)}`}><Icon n="mas" s={14} /></button>}
                   </div>
-                  {delDia.map((c) => <Ficha key={c.id} c={c} hoy={hoy} personal={personal} arrastrable={editable && !c.historico} onDrag={setArrastrando} />)}
+                  {delDia.map((c) => <Ficha key={c.id} c={c} hoy={hoy} personal={personal} arrastrable={reprograma && !c.historico && !c.cancelada && !estaCerrada(c)} onDrag={setArrastrando} />)}
                 </div>
               )
             })}

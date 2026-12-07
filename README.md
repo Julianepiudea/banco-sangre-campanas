@@ -1,6 +1,6 @@
 # Campañas extramurales · Banco de Sangre Labmédico
 
-Programación, inventario, control de temperatura y humedad (FO-BS-106), envío de unidades (FO-BS-105), evaluación (FO-BS-58), cronograma (FO-BS-56), indicadores y consulta de normativa.
+Programación, inventario, control de temperatura y humedad (FO-BS-106), envío de unidades (FO-BS-105), evaluación (FO-BS-58), costos, archivos adjuntos, cierre y auditoría de cada campaña, agradecimiento al contacto, aviso de sitios a los que ya se puede volver (6 meses), cronograma (FO-BS-56), indicadores y consulta de normativa.
 
 ## Arquitectura
 
@@ -10,7 +10,7 @@ No hay servidor. Son tres repositorios:
 |---|---|---|
 | `banco-sangre-campanas` | Público | Código de la aplicación, publicado en GitHub Pages. **Sin datos.** |
 | `banco-sangre-acceso` | Público | `vault.json`: la bóveda de acceso cifrada. |
-| `banco-sangre-datos` | **Privado** | Un JSON por campaña y `config.json`. Cada cambio es un commit. |
+| `banco-sangre-datos` | **Privado** | Un JSON por campaña, `config.json` y `adjuntos/` con los archivos de cada campaña. Cada cambio es un commit. |
 
 ## Seguridad
 
@@ -25,7 +25,9 @@ No hay servidor. Son tres repositorios:
 **Lo que no protege** (límites de usar GitHub como base de datos)
 
 - La bóveda es pública, así que una contraseña débil puede atacarse fuera de línea. El mínimo de 12 caracteres es la verdadera defensa; el bloqueo por intentos es solo una ayuda.
-- Administración y Registro comparten un token de escritura. La diferencia entre esos dos roles la aplica la interfaz, no GitHub: alguien con conocimientos técnicos y rol Registro podría saltársela.
+- Administración y Registro comparten un token de escritura. Los permisos por perfil (Ajustes → Permisos por perfil) los aplica la interfaz, no GitHub: alguien con conocimientos técnicos y rol Registro podría saltárselos.
+- Quitar un archivo adjunto lo borra de la versión actual, pero el historial del repositorio conserva una copia. No adjunte documentos con datos de donantes.
+- El agradecimiento al contacto se envía desde el WhatsApp, teléfono o correo del dispositivo: no hay servidor que envíe mensajes automáticos.
 - El autor de cada cambio es declarado por la aplicación, no verificado criptográficamente. El historial permite detectar y revertir cambios, pero no es una firma electrónica.
 - Retirar a un usuario borra su entrada. Si pudo haber copiado sus llaves, también hay que crear tokens y bóveda nuevos.
 

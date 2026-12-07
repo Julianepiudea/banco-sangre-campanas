@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useEstado } from '../App.jsx'
 import { fmtNum, Icon, useAncho, useSube, Vacio } from '../ui.jsx'
 import { desempenoPersonal, filtrar, indicadores, rankingSitios, seriePorMes } from '../lib/kpis.js'
-import { CRITERIOS, hoyISO, nombreMes } from '../lib/rules.js'
+import { CRITERIOS, fmtPesos, hoyISO, nombreMes } from '../lib/rules.js'
 import { csvIndicadores, descargar } from '../lib/export.js'
 
 function Kpi({ etiqueta, valor, dec = 0, sufijo = '', detalle, grande, i = 0 }) {
@@ -181,10 +181,33 @@ export function Tablero({ store }) {
                   <Medidor etiqueta="Evaluaciones cerradas" valor={k.pctEvaluadas} detalle={`${k.evaluacionesPendientes} pendientes`} />
                   <Medidor etiqueta="Inventario de salida" valor={k.pctInventario} />
                   <Medidor etiqueta="Reporte en SIHEVI-INS" valor={k.pctSihevi} />
+                  <Medidor etiqueta="Campañas cerradas" valor={k.pctCerradas} />
                 </div>
                 {k.enviosConDiferencia > 0 && (
                   <p className="alerta alerta-mal alerta-chica"><Icon n="alerta" s={16} /> {k.enviosConDiferencia} envío(s) con diferencias entre lo enviado y lo recibido.</p>
                 )}
+              </section>
+
+              <section className="tarjeta">
+                <h2>Costos</h2>
+                {k.costoTotal == null
+                  ? <p className="suave">Aún no hay campañas con costos registrados en este periodo.</p>
+                  : (
+                    <>
+                      <div className="costo-cifras">
+                        <div><span>Total</span><strong>{fmtPesos(k.costoTotal)}</strong><small>{k.campanasConCostos} {k.campanasConCostos === 1 ? 'campaña' : 'campañas'}</small></div>
+                        <div><span>Por donante aceptado</span><strong>{fmtPesos(k.costoPorAceptado)}</strong><small>Por campaña: {fmtPesos(k.costoPorCampana)}</small></div>
+                      </div>
+                      <ul className="ranking">
+                        {k.costosPorRubro.filter((r) => r.valor > 0).sort((a, b) => b.valor - a.valor).map((r, i) => (
+                          <li key={r.id} style={{ '--i': i }}>
+                            <div className="ranking-txt"><span>{r.nombre}</span><strong>{fmtPesos(r.valor)}</strong></div>
+                            <div className="ranking-pista"><div className="ranking-barra" style={{ transform: `scaleX(${r.valor / k.costoTotal})` }} /></div>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
               </section>
 
               <section className="tarjeta">

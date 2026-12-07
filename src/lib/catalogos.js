@@ -37,6 +37,9 @@ export const CONFIG_INICIAL = {
   },
   personal: [],
   usuarios: [],
+  permisos: { registro: {} },
+  mensajeAgradecimiento: '',
+  mesesParaVolver: 6,
 }
 
 export const rolesPersonal = [
@@ -48,3 +51,48 @@ export const rolesUsuario = [
   { id: 'registro', nombre: 'Registro', detalle: 'Programa y diligencia campañas' },
   { id: 'consulta', nombre: 'Consulta', detalle: 'Solo ve; GitHub rechaza cualquier escritura suya' },
 ]
+
+// ---------- Costos por campaña ----------
+export const COSTOS = [
+  { id: 'carpa', nombre: 'Carpa' },
+  { id: 'refrigerios', nombre: 'Refrigerios' },
+  { id: 'almuerzos', nombre: 'Almuerzos del personal' },
+  { id: 'transporte', nombre: 'Transporte' },
+  { id: 'insumos', nombre: 'Insumos' },
+  { id: 'repeticiones', nombre: 'Repeticiones' },
+  { id: 'otros', nombre: 'Otros' },
+]
+
+// ---------- Permisos por perfil ----------
+// Administración siempre puede todo. Consulta nunca escribe: su token es de solo lectura.
+export const PERMISOS = [
+  { id: 'programar', nombre: 'Programar campañas' },
+  { id: 'editar', nombre: 'Editar o reprogramar campañas' },
+  { id: 'cancelar', nombre: 'Cancelar campañas' },
+  { id: 'diligenciar', nombre: 'Diligenciar inventario, temperatura, envío y evaluación' },
+  { id: 'reabrir', nombre: 'Reabrir inventario o evaluación cerrados' },
+  { id: 'costos', nombre: 'Registrar costos' },
+  { id: 'adjuntar', nombre: 'Adjuntar archivos' },
+  { id: 'quitarAdjuntos', nombre: 'Quitar archivos adjuntos' },
+  { id: 'cerrar', nombre: 'Cerrar campañas' },
+  { id: 'reabrirCampana', nombre: 'Reabrir campañas cerradas' },
+  { id: 'agradecer', nombre: 'Enviar el agradecimiento al contacto' },
+  { id: 'auditar', nombre: 'Registrar auditorías' },
+]
+export const PERMISOS_REGISTRO = {
+  programar: true, editar: false, cancelar: false, diligenciar: true, reabrir: false, costos: true,
+  adjuntar: true, quitarAdjuntos: false, cerrar: true, reabrirCampana: false, agradecer: true, auditar: false,
+}
+
+export const permitido = (rol, accion, permisos) => {
+  if (rol === 'admin') return true
+  if (rol !== 'registro') return false
+  return permisos?.registro?.[accion] ?? PERMISOS_REGISTRO[accion] ?? false
+}
+
+// ---------- Agradecimiento al contacto ----------
+// Marcadores: {responsable} {sitio} {fecha} {aceptados} {diferidos} {total}
+export const PLANTILLA_AGRADECIMIENTO =
+  'Hola, {responsable}. Gracias por recibir al Banco de Sangre Labmédico en {sitio} el {fecha}. ' +
+  'En la jornada atendimos a {total} personas: {aceptados} donantes aceptados y {diferidos} diferidos. ' +
+  'Su apoyo hace posible que la sangre llegue a quien la necesita. Esperamos volver pronto.'

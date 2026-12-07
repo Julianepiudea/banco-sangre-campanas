@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useEstado } from '../App.jsx'
-import { Etiqueta, Gota, Icon, ir, Vacio } from '../ui.jsx'
-import { avance, estadoCampana, estadoControl, fechaLarga, horario, hoyISO, pendientes, fechaCorta } from '../lib/rules.js'
+import { Etiqueta, Gota, Hoja, Icon, ir, Vacio } from '../ui.jsx'
+import { avance, estadoCampana, estadoControl, fechaLarga, horario, hoyISO, pendientes, fechaCorta, sitiosParaVolver } from '../lib/rules.js'
 import { FormularioCampana } from './FormularioCampana.jsx'
 import { Equipo } from './Calendario.jsx'
 
@@ -20,6 +20,8 @@ export function Inicio({ store }) {
   const foco = deHoy[0] ?? proximas[0]
   const tareas = pendientes(lista, hoy)
   const nombre = (store.sesion?.nombre ?? '').split(' ')[0]
+  const meses = Number(config.data.mesesParaVolver) || 6
+  const volver = sitiosParaVolver(Object.values(campanas).map((r) => r.data), hoy, meses)
 
   return (
     <>
@@ -28,8 +30,8 @@ export function Inicio({ store }) {
           <p className="cab-sup">{fechaLarga(hoy)}</p>
           <h1>{saludo()}, {nombre}</h1>
         </div>
-        {!store.soloLectura() && (
-          <button className="btn btn-pri" onClick={() => setNueva(true)}><Icon n="mas" s={18} /> Programar campaña</button>
+        {store.puede('programar') && (
+          <button className="btn btn-pri" onClick={() => setNueva({})}><Icon n="mas" s={18} /> Programar campaña</button>
         )}
       </header>
 
@@ -93,10 +95,44 @@ export function Inicio({ store }) {
               </ol>
             )}
         </section>
+
+        {volver.length > 0 && <Volver lista={volver} meses={meses} puedeProgramar={store.puede('programar')} programar={(n) => setNueva({ nombre: n })} />}
       </div>
 
-      {nueva && <FormularioCampana store={store} onCerrar={() => setNueva(false)} />}
+      {nueva && <FormularioCampana store={store} nombre={nueva.nombre} onCerrar={() => setNueva(false)} />}
     </>
+  )
+}
+
+// Sitios a los que ya se puede volver: pasaron los meses fijados desde la última jornada y no hay otra programada.
+function Volver({ lista, meses, puedeProgramar, programar }) {
+  const [todos, setTodos] = useState(false)
+  const hace = (dias) => (dias < 365 ? `hace ${Math.floor(dias / 30.44)} meses` : `hace ${(dias / 365.25).toFixed(1).replace('.', ',').replace(',0', '')} años`)
+  const fila = ({ c, dias }) => (
+    <li key={c.id}>
+      <a href={`#/campana/${c.id}`} className="volver-txt">
+        <strong>{c.nombre}</strong>
+        <small>Última jornada {fechaCorta(c.fecha)}, {hace(dias)}{c.evaluacion?.cerrada ? ` · ${Number(c.evaluacion.aptos || 0)} aceptados` : ''}</small>
+      </a>
+      {c.contacto?.telefono && <a className="btn-icono" href={`tel:${c.contacto.telefono.replace(/\s/g, '')}`} aria-label={`Llamar a ${c.contacto.nombre || c.nombre}`} title={c.contacto.nombre}><Icon n="telefono" s={17} /></a>}
+      {puedeProgramar && <button className="btn btn-sec btn-peq" onClick={() => programar(c.nombre)}>Programar</button>}
+    </li>
+  )
+  return (
+    <section className="tarjeta volver" aria-labelledby="t-volver">
+      <div className="tarjeta-cab">
+        <div>
+          <h2 id="t-volver">Ya pueden volver</h2>
+          <p className="suave">Pasaron {meses} meses o más desde la última jornada y no hay otra programada.</p>
+        </div>
+        <span className="conteo">{lista.length}</span>
+      </div>
+      <ul className="volver-lista">{lista.slice(0, 5).map(fila)}</ul>
+      {lista.length > 5 && <button className="btn-enlace" onClick={() => setTodos(true)}>Ver los {lista.length} sitios</button>}
+      <Hoja abierta={todos} titulo="Ya pueden volver" sub={`Última jornada hace ${meses} meses o más`} onCerrar={() => setTodos(false)}>
+        <ul className="volver-lista">{lista.map(fila)}</ul>
+      </Hoja>
+    </section>
   )
 }
 

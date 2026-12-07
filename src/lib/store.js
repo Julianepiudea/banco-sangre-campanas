@@ -6,6 +6,7 @@
 // partes distintas de una campaña, ninguna pisa a la otra.
 
 import { ErrorAutorizacion, ErrorConflicto, ErrorRed } from './github.js'
+import { permitido } from './catalogos.js'
 
 export function aplicarParche(obj, sets) {
   const copia = structuredClone(obj)
@@ -71,6 +72,8 @@ export function crearStore({ backend, sesion, persistir = null, configInicial = 
     subscribe: (f) => { oyentes.add(f); return () => oyentes.delete(f) },
     getState: () => estado,
     soloLectura: () => !!backend.soloLectura,
+    // Lo que el perfil de la sesión puede hacer. Lo aplica la interfaz; GitHub solo distingue lectura de escritura.
+    puede: (accion) => !backend.soloLectura && permitido(sesion?.rol, accion, estado.config.data.permisos),
     backend,
     sesion,
 

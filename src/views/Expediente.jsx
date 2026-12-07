@@ -1,12 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useEstado } from '../App.jsx'
 import { Campo, Contador, Etiqueta, Gota, Hoja, Icon, Segmentos, useAviso, Vacio } from '../ui.jsx'
 import {
-  avance, CALIFICACIONES, construirLectura, CRITERIOS, diferenciasEnvio, enRango, corregir, estadoCampana, estadoControl, etapas,
-  fechaLarga, franjaDeHora, FRANJAS, hora12, horaAhora, horario, hoyISO, MAX_LECTURAS, rangoTransporte, RANGOS_TRANSPORTE,
-  totalDonantes, transporteFueraDeRango, validarEvaluacion, validarLectura,
+  avance, CALIFICACIONES, construirLectura, CRITERIOS, diferenciasEnvio, enRango, corregir, estaCerrada, estadoCampana, estadoControl, etapas,
+  fechaCorta, fechaLarga, fmtPesos, franjaDeHora, FRANJAS, hora12, horaAhora, horario, hoyISO, MAX_LECTURAS, mensajeAgradecimiento, numeroWhatsApp,
+  rangoTransporte, RANGOS_TRANSPORTE, requisitosCierre, subtotalCosto, totalCostos, totalDonantes, transporteFueraDeRango, validarEvaluacion, validarLectura,
 } from '../lib/rules.js'
-import { INVENTARIO, inventarioFaltantes } from '../lib/catalogos.js'
+import { COSTOS, INVENTARIO, inventarioFaltantes } from '../lib/catalogos.js'
+import { descargar } from '../lib/export.js'
+import { ErrorRed } from '../lib/github.js'
 import { FormularioCampana, SelectorPersonas } from './FormularioCampana.jsx'
 import { Equipo } from './Calendario.jsx'
 
@@ -16,8 +18,11 @@ const PESTANAS = [
   { id: 'temperatura', nombre: 'Temperatura', icono: 'termo' },
   { id: 'envio', nombre: 'Envío', icono: 'camion' },
   { id: 'evaluacion', nombre: 'Evaluación', icono: 'estrella' },
-  { id: 'historial', nombre: 'Historial', icono: 'historia' },
+  { id: 'costos', nombre: 'Costos', icono: 'moneda' },
+  { id: 'archivos', nombre: 'Archivos', icono: 'clip' },
+  { id: 'auditoria', nombre: 'Auditoría', icono: 'escudo' },
 ]
+const fmtFechaHora = (at) => (at ? new Date(at).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' }) : '')
 
 export function Expediente({ store, ruta }) {
   const { campanas, config } = useEstado(store)
@@ -31,9 +36,12 @@ export function Expediente({ store, ruta }) {
 
   const hoy = hoyISO()
   const est = estadoCampana(c, hoy)
-  const editable = !store.soloLectura() && !c.cancelada
+  // Cancelada o cerrada, la campaña queda bloqueada. Cada acción depende además del perfil.
+  const abierta = !c.cancelada && !estaCerrada(c)
+  const puede = (accion) => abierta && store.puede(accion)
+  const editable = puede('diligenciar')
   const es = etapas(c, hoy)
-  const props = { c, store, config: config.data, editable, hoy }
+  const props = { c, store, config: config.data, editable, hoy, puede }
 
   return (
     <>
@@ -45,12 +53,18 @@ export function Expediente({ store, ruta }) {
             <h1>{c.nombre}</h1>
             <p className="suave">{fechaLarga(c.fecha)} · {horario(c)}</p>
             <div className="exp-meta">
-              <Etiqueta tono={est.tono}>{est.nombre}</Etiqueta>
+              {!c.cierre && <Etiqueta tono={est.tono}>{est.nombre}</Etiqueta>}
               {c.historico && <Etiqueta tono="neutro">Histórico importado</Etiqueta>}
               <Equipo c={c} personal={config.data.personal} />
             </div>
           </div>
-          {editable && <button className="btn btn-sec exp-editar" onClick={() => setEditar(true)}><Icon n="editar" s={16} /> Editar</button>}
+          {c.cierre && (
+            <div className="sello" role="status">
+              <Icon n="candado" s={18} />
+              <span><strong>Campaña cerrada</strong><small>{c.cierre.por} · {fechaCorta(c.cierre.at.slice(0, 10))}</small></span>
+            </div>
+          )}
+          {puede('editar') && <button className="btn btn-sec exp-editar" onClick={() => setEditar(true)}><Icon n="editar" s={16} /> Editar</button>}
         </div>
       </header>
 
@@ -74,7 +88,9 @@ export function Expediente({ store, ruta }) {
         {tab === 'temperatura' && <Temperatura {...props} />}
         {tab === 'envio' && <Envio {...props} />}
         {tab === 'evaluacion' && <Evaluacion {...props} />}
-        {tab === 'historial' && <Historial c={c} />}
+        {tab === 'costos' && <Costos {...props} />}
+        {tab === 'archivos' && <Archivos {...props} />}
+        {tab === 'auditoria' && <Auditoria {...props} />}
       </div>
 
       {editar && <FormularioCampana store={store} campana={c} onCerrar={() => setEditar(false)} />}
@@ -83,12 +99,12 @@ export function Expediente({ store, ruta }) {
 }
 
 // ==================== Resumen ====================
-function Resumen({ c, store, config, editable, hoy }) {
+function Resumen({ c, store, config, editable, hoy, puede }) {
   const avisar = useAviso()
   const es = etapas(c, hoy)
   const [cancelar, setCancelar] = useState(false)
   const [motivo, setMotivo] = useState('')
-  const destino = { sihevi: 'resumen', inventario: 'inventario', temperatura: 'temperatura', envio: 'envio', evaluacion: 'evaluacion' }
+  const destino = { sihevi: 'resumen', inventario: 'inventario', temperatura: 'temperatura', envio: 'envio', evaluacion: 'evaluacion', costos: 'costos', cierre: 'resumen' }
   const nombre = (id) => config.personal?.find((p) => p.id === id)?.nombre ?? id
   return (
     <div className="rejilla-resumen">
@@ -98,7 +114,7 @@ function Resumen({ c, store, config, editable, hoy }) {
           {es.map((e, i) => (
             <li key={e.id} className={e.hecho ? 'hecha' : e.vencido ? 'vencida' : ''} style={{ '--i': i }}>
               <span className="etapa-marca">{e.hecho ? <Icon n="ok" s={14} /> : e.vencido ? <Icon n="alerta" s={14} /> : i + 1}</span>
-              <a href={`#/campana/${c.id}/${destino[e.id]}`}>
+              <a href={`#/campana/${c.id}/${destino[e.id]}`} onClick={e.id === 'cierre' ? (ev) => { ev.preventDefault(); document.getElementById('cierre')?.scrollIntoView({ behavior: 'smooth' }) } : undefined}>
                 <strong>{e.nombre}</strong>
                 <small>{e.omitido ? 'No aplica al histórico' : e.hecho ? 'Completo' : e.vencido ? 'Pendiente y vencido' : 'Pendiente'}</small>
               </a>
@@ -128,10 +144,12 @@ function Resumen({ c, store, config, editable, hoy }) {
           {c.observaciones && <><dt>Observaciones</dt><dd>{c.observaciones}</dd></>}
         </dl>
         {c.cancelada && <p className="alerta alerta-aviso alerta-chica"><Icon n="alerta" s={16} /> Cancelada: {c.motivoCancelacion}</p>}
-        {editable && !c.historico && (
+        {puede('cancelar') && !c.historico && (
           <button className="btn-enlace btn-peligro" onClick={() => setCancelar(true)}>Cancelar esta campaña</button>
         )}
       </section>
+
+      {!c.cancelada && <Cierre c={c} store={store} config={config} hoy={hoy} />}
 
       <Hoja abierta={cancelar} titulo="Cancelar campaña" sub="Queda registrada; no se elimina" onCerrar={() => setCancelar(false)}
         pie={<>
@@ -149,7 +167,7 @@ function Resumen({ c, store, config, editable, hoy }) {
 }
 
 // ==================== Inventario ====================
-function Inventario({ c, store, editable }) {
+function Inventario({ c, store, editable, puede: permite }) {
   const avisar = useAviso()
   const [inv, setInv] = useState(() => c.inventario ?? { items: {} })
   const cerrado = !!c.inventario?.cerrado
@@ -177,7 +195,7 @@ function Inventario({ c, store, editable }) {
           {puede && <button className="btn btn-sec btn-peq" onClick={() => setInv((x) => ({
             ...x, items: Object.fromEntries(INVENTARIO.map((it) => [it.id, { ok: true, cantidad: x.items?.[it.id]?.cantidad ?? it.std ?? '' }])),
           }))}>Marcar todo</button>}
-          {cerrado && editable && <button className="btn btn-sec btn-peq" onClick={() => store.parchar(c.id, { 'inventario.cerrado': false }, 'Inventario reabierto')}>Reabrir</button>}
+          {cerrado && permite('reabrir') && <button className="btn btn-sec btn-peq" onClick={() => store.parchar(c.id, { 'inventario.cerrado': false }, 'Inventario reabierto')}>Reabrir</button>}
         </div>
       </div>
       <div className="barra-avance" aria-hidden="true"><div style={{ transform: `scaleX(${marcados / INVENTARIO.length})` }} /></div>
@@ -467,7 +485,7 @@ function Envio({ c, store, editable }) {
 }
 
 // ==================== Evaluación (FO-BS-58) ====================
-function Evaluacion({ c, store, config, editable, hoy }) {
+function Evaluacion({ c, store, config, editable, hoy, puede: permite }) {
   const avisar = useAviso()
   const [ev, setEv] = useState(() => ({
     aptos: '', diferidos: '', reacciones: 0, claseReaccion: '', tratamiento: '', empleados: {}, sitio: '', transporte: '', observaciones: '', ...c.evaluacion,
@@ -502,7 +520,7 @@ function Evaluacion({ c, store, config, editable, hoy }) {
   return (
     <div className="pila-grande">
       <div className="fila-der"><a className="btn btn-sec btn-peq" href={`#/imprimir/fo-58/${c.id}`}><Icon n="imprimir" s={15} /> FO-BS-58</a>
-        {cerrada && editable && <button className="btn btn-sec btn-peq" onClick={() => store.parchar(c.id, { 'evaluacion.cerrada': false }, 'Evaluación reabierta')}>Reabrir</button>}
+        {cerrada && permite('reabrir') && <button className="btn btn-sec btn-peq" onClick={() => store.parchar(c.id, { 'evaluacion.cerrada': false }, 'Evaluación reabierta')}>Reabrir</button>}
       </div>
       <section className="tarjeta">
         <h2>Donantes</h2>
@@ -582,27 +600,467 @@ function Evaluacion({ c, store, config, editable, hoy }) {
   )
 }
 
-// ==================== Historial ====================
-function Historial({ c }) {
-  const lista = [...(c.historial ?? [])].reverse()
-  const fmt = (at) => new Date(at).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' })
+// ==================== Cierre de la campaña ====================
+function Cierre({ c, store, config, hoy }) {
+  const avisar = useAviso()
+  const [reabrir, setReabrir] = useState(false)
+  const [motivo, setMotivo] = useState('')
+  const [agradecer, setAgradecer] = useState(false)
+  const reqs = requisitosCierre(c, hoy)
+  const faltan = reqs.filter((r) => !r.ok)
+  const listos = reqs.length - faltan.length
+  const puedeCerrar = store.puede('cerrar')
+
+  if (c.historico) {
+    return (
+      <section className="tarjeta cierre" id="cierre">
+        <h2>Cierre de la campaña</h2>
+        <p className="suave">{c.evaluacion?.cerrada ? 'Registro histórico importado con su evaluación. No requiere cierre.' : 'Registro histórico: se cierra al cerrar su evaluación.'}</p>
+      </section>
+    )
+  }
+
+  const cerrar = () => {
+    if (faltantesActuales(store, c.id, hoy).length) return avisar('Aún faltan datos para cerrar.', 'alerta')
+    store.parchar(c.id, { cierre: { at: new Date().toISOString(), por: store.sesion?.nombre } }, 'Campaña cerrada')
+    avisar('Campaña cerrada. Los registros quedan bloqueados.')
+    if (store.puede('agradecer') && !c.agradecimiento) setAgradecer(true)
+  }
+
+  if (c.cierre) {
+    return (
+      <section className="tarjeta cierre cierre-hecho" id="cierre">
+        <div className="tarjeta-cab">
+          <div>
+            <h2>Campaña cerrada</h2>
+            <p className="suave">Por {c.cierre.por} el {fmtFechaHora(c.cierre.at)}. Para corregir algo hay que reabrirla; queda registrado en la auditoría.</p>
+          </div>
+          {store.puede('reabrirCampana') && <button className="btn btn-sec btn-peq" onClick={() => setReabrir(true)}><Icon n="abierto" s={15} /> Reabrir</button>}
+        </div>
+        <div className="agradecer">
+          <div>
+            <strong>Agradecimiento al contacto</strong>
+            <small>{c.agradecimiento
+              ? `Enviado por ${CANALES[c.agradecimiento.canal] ?? c.agradecimiento.canal} · ${c.agradecimiento.por} · ${fmtFechaHora(c.agradecimiento.at)}`
+              : c.contacto?.nombre ? `Pendiente para ${c.contacto.nombre}` : 'Falta el responsable en el sitio'}</small>
+          </div>
+          {store.puede('agradecer') && (c.contacto?.telefono || c.contacto?.correo) && (
+            <button className={`btn ${c.agradecimiento ? 'btn-sec' : 'btn-pri'} btn-peq`} onClick={() => setAgradecer(true)}>
+              <Icon n="enviar" s={15} /> {c.agradecimiento ? 'Enviar de nuevo' : 'Enviar agradecimiento'}
+            </button>
+          )}
+        </div>
+
+        <Hoja abierta={reabrir} titulo="Reabrir campaña" sub="Queda en la auditoría con el motivo" onCerrar={() => setReabrir(false)}
+          pie={<>
+            <button className="btn btn-sec" onClick={() => setReabrir(false)}>Volver</button>
+            <button className="btn btn-pri" disabled={!motivo.trim()} onClick={() => {
+              store.parchar(c.id, { cierre: null, [`reaperturas.${Date.now().toString(36)}`]: { at: new Date().toISOString(), por: store.sesion?.nombre, motivo: motivo.trim() } }, `Campaña reabierta. Motivo: ${motivo.trim()}`)
+              avisar('Campaña reabierta', 'alerta')
+              setReabrir(false); setMotivo('')
+            }}>Reabrir campaña</button>
+          </>}>
+          <Campo etiqueta="Motivo"><textarea rows={3} value={motivo} onChange={(e) => setMotivo(e.target.value)} autoFocus /></Campo>
+        </Hoja>
+        {agradecer && <Agradecimiento c={c} store={store} config={config} onCerrar={() => setAgradecer(false)} />}
+      </section>
+    )
+  }
+
   return (
-    <section className="tarjeta">
-      <h2>Trazabilidad de cambios</h2>
-      <p className="suave">Cada cambio también queda como un registro permanente en el historial del repositorio.</p>
-      {lista.length === 0
-        ? <p className="suave">Sin registros.</p>
-        : (
-          <ol className="linea-tiempo">
-            {lista.map((h, i) => (
-              <li key={i} style={{ '--i': Math.min(i, 12) }}>
-                <span className="lt-punto" aria-hidden="true" />
-                <div><strong>{h.accion}</strong><small>{h.por} · {fmt(h.at)}</small></div>
-              </li>
-            ))}
-          </ol>
-        )}
+    <section className="tarjeta cierre" id="cierre">
+      <div className="tarjeta-cab">
+        <div>
+          <h2>Cierre de la campaña</h2>
+          <p className="suave">Al cerrarla se bloquean todos sus registros. Solo se puede cerrar con todo completo.</p>
+        </div>
+        <span className="cierre-cuenta"><b>{listos}</b>/{reqs.length}</span>
+      </div>
+      <ul className="requisitos">
+        {reqs.map((r) => (
+          <li key={r.id} className={r.ok ? 'req-ok' : ''}>
+            <span className="req-marca">{r.ok ? <Icon n="ok" s={13} /> : null}</span>
+            {r.ok || r.tab === 'resumen'
+              ? <span>{r.nombre}</span>
+              : <a href={`#/campana/${c.id}/${r.tab}`}>{r.nombre}</a>}
+          </li>
+        ))}
+      </ul>
+      <div className="pie-acciones">
+        {puedeCerrar
+          ? <button className="btn btn-pri" disabled={faltan.length > 0} onClick={cerrar}><Icon n="candado" s={16} />
+            {faltan.length ? `Faltan ${faltan.length} ${faltan.length === 1 ? 'dato' : 'datos'} para cerrar` : 'Cerrar campaña'}</button>
+          : <p className="suave">Su perfil no puede cerrar campañas.</p>}
+      </div>
+      {agradecer && <Agradecimiento c={c} store={store} config={config} onCerrar={() => setAgradecer(false)} />}
     </section>
   )
 }
 
+// Se vuelve a validar con el estado más reciente, por si otra persona cambió algo.
+const faltantesActuales = (store, id, hoy) => {
+  const c = store.getState().campanas[id]?.data
+  return c ? requisitosCierre(c, hoy).filter((r) => !r.ok) : ['sin campaña']
+}
+
+// ==================== Agradecimiento al contacto ====================
+const CANALES = { whatsapp: 'WhatsApp', sms: 'mensaje de texto', correo: 'correo', copiado: 'mensaje copiado' }
+
+function Agradecimiento({ c, store, config, onCerrar }) {
+  const avisar = useAviso()
+  const [texto, setTexto] = useState(() => mensajeAgradecimiento(c, config.mensajeAgradecimiento))
+  const tel = (c.contacto?.telefono ?? '').replace(/[^\d+]/g, '')
+  const wa = numeroWhatsApp(c.contacto?.telefono)
+  const correo = c.contacto?.correo?.trim()
+  const t = encodeURIComponent(texto)
+  const registrar = (canal) => {
+    store.parchar(c.id, { agradecimiento: { canal, at: new Date().toISOString(), por: store.sesion?.nombre } },
+      `Agradecimiento enviado por ${CANALES[canal]} a ${c.contacto?.nombre || 'el contacto'}`)
+  }
+  const copiar = async () => {
+    try { await navigator.clipboard.writeText(texto); registrar('copiado'); avisar('Mensaje copiado') } catch { avisar('No se pudo copiar. Seleccione el texto y cópielo.', 'alerta') }
+  }
+  return (
+    <Hoja abierta titulo="Agradecer al contacto" sub={`${c.contacto?.nombre ?? ''}${c.contacto?.telefono ? ` · ${c.contacto.telefono}` : ''}`} onCerrar={onCerrar}
+      pie={<button className="btn btn-sec" onClick={onCerrar}>Listo</button>}>
+      <div className="pila">
+        <div className="cifras-agradecer">
+          <div><b>{Number(c.evaluacion?.aptos || 0)}</b><span>aceptados</span></div>
+          <div><b>{Number(c.evaluacion?.diferidos || 0)}</b><span>diferidos</span></div>
+        </div>
+        <Campo etiqueta="Mensaje" ayuda="Puede ajustarlo antes de enviarlo. Solo lleva cifras totales, nunca datos de donantes.">
+          <textarea rows={7} value={texto} onChange={(e) => setTexto(e.target.value)} />
+        </Campo>
+        <div className="canales">
+          {wa && <a className="btn btn-pri" href={`https://wa.me/${wa}?text=${t}`} target="_blank" rel="noopener noreferrer" onClick={() => registrar('whatsapp')}><Icon n="enviar" s={16} /> Enviar por WhatsApp</a>}
+          {tel.length >= 7 && <a className="btn btn-sec" href={`sms:${tel}?body=${t}`} onClick={() => registrar('sms')}><Icon n="telefono" s={16} /> Mensaje de texto</a>}
+          {correo && <a className="btn btn-sec" href={`mailto:${correo}?subject=${encodeURIComponent(`Gracias por la campaña de donación en ${c.nombre}`)}&body=${t}`} onClick={() => registrar('correo')}><Icon n="enviar" s={16} /> Enviar por correo</a>}
+          <button className="btn btn-sec" onClick={copiar}><Icon n="copiar" s={16} /> Copiar</button>
+        </div>
+        <p className="campo-ayuda">El mensaje sale desde el WhatsApp, el teléfono o el correo de este dispositivo. La herramienta registra el canal elegido.</p>
+      </div>
+    </Hoja>
+  )
+}
+
+// ==================== Costos ====================
+const soloDigitos = (v) => String(v ?? '').replace(/\D/g, '')
+const conMiles = (v) => (v === '' || v == null ? '' : Number(v).toLocaleString('es-CO'))
+
+function Costos({ c, store, puede }) {
+  const avisar = useAviso()
+  const [items, setItems] = useState(() => structuredClone(c.costos?.items ?? {}))
+  const [nota, setNota] = useState(c.costos?.nota ?? '')
+  const puedeEditar = puede('costos')
+  const set = (id, k, v) => setItems((x) => ({ ...x, [id]: { ...x[id], [k]: v } }))
+  const total = totalCostos({ items })
+  const aptos = Number(c.evaluacion?.aptos || 0)
+  const atendidos = totalDonantes(c.evaluacion)
+
+  const guardar = () => {
+    store.parchar(c.id, { costos: { items, nota: nota.trim(), registrado: true, por: store.sesion?.nombre, at: new Date().toISOString() } },
+      `Costos registrados: ${fmtPesos(total)}`)
+    avisar('Costos guardados')
+  }
+
+  return (
+    <div className="pila-grande">
+      <section className="tarjeta">
+        <div className="tarjeta-cab">
+          <div>
+            <h2>Costos de la jornada</h2>
+            <p className="suave">{c.costos?.registrado ? `Registrados por ${c.costos.por} · ${fmtFechaHora(c.costos.at)}` : 'Deje en blanco lo que no tuvo costo.'}</p>
+          </div>
+        </div>
+        <div className="tabla-marco">
+          <table className="tabla costos">
+            <thead><tr><th>Rubro</th><th className="num">Cantidad</th><th className="num">Valor unitario</th><th className="num">Subtotal</th></tr></thead>
+            <tbody>
+              {COSTOS.map((k) => {
+                const r = items[k.id] ?? {}
+                const sub = subtotalCosto(r)
+                return (
+                  <tr key={k.id}>
+                    <th scope="row">{k.nombre}</th>
+                    <td className="num"><input className="costo-cant" inputMode="numeric" aria-label={`Cantidad de ${k.nombre}`} placeholder="1" disabled={!puedeEditar}
+                      value={r.cantidad ?? ''} onChange={(e) => set(k.id, 'cantidad', soloDigitos(e.target.value))} /></td>
+                    <td className="num"><span className="pesos"><span aria-hidden="true">$</span><input inputMode="numeric" aria-label={`Valor unitario de ${k.nombre}, en pesos`} disabled={!puedeEditar}
+                      value={conMiles(r.valor)} onChange={(e) => set(k.id, 'valor', soloDigitos(e.target.value))} /></span></td>
+                    <td className="num">{sub ? fmtPesos(sub) : <span className="nota">—</span>}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+            <tfoot><tr><th scope="row" colSpan={3}>Total</th><td className="num costo-total">{fmtPesos(total)}</td></tr></tfoot>
+          </table>
+        </div>
+        <div className="costo-razon">
+          <div><span>Por donante aceptado</span><strong>{aptos ? fmtPesos(total / aptos) : '—'}</strong></div>
+          <div><span>Por persona atendida</span><strong>{atendidos ? fmtPesos(total / atendidos) : '—'}</strong></div>
+          {!c.evaluacion?.cerrada && <small className="suave">Se calcula con las cifras de la evaluación.</small>}
+        </div>
+        <Campo etiqueta="Observaciones" className="costo-nota"><textarea rows={2} value={nota} disabled={!puedeEditar} onChange={(e) => setNota(e.target.value)} placeholder="Facturas, proveedores, aclaraciones" /></Campo>
+      </section>
+      {puedeEditar && <div className="pie-acciones"><button className="btn btn-pri" onClick={guardar}>Guardar costos</button></div>}
+    </div>
+  )
+}
+
+// ==================== Archivos adjuntos ====================
+const MAX_MB = 10
+const EXTENSIONES = ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'heic', 'doc', 'docx', 'xls', 'xlsx', 'csv', 'txt']
+const extension = (n) => (n.split('.').pop() ?? '').toLowerCase()
+const pesoLegible = (b) => (b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1).replace('.', ',')} MB`)
+const nombreSeguro = (n) => n.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w.-]+/g, '-').replace(/-+/g, '-').slice(-80)
+const aBase64 = (archivo) => new Promise((ok, mal) => {
+  const r = new FileReader()
+  r.onload = () => ok(String(r.result).split(',')[1] ?? '')
+  r.onerror = () => mal(r.error)
+  r.readAsDataURL(archivo)
+})
+
+function Archivos({ c, store, puede }) {
+  const avisar = useAviso()
+  const entrada = useRef(null)
+  const [subiendo, setSubiendo] = useState([])
+  const [encima, setEncima] = useState(false)
+  const [error, setError] = useState(null)
+  const todos = Object.entries(c.adjuntos ?? {}).map(([id, a]) => ({ id, ...a })).sort((a, b) => b.at.localeCompare(a.at))
+  const vigentes = todos.filter((a) => !a.quitado)
+  const quitados = todos.filter((a) => a.quitado)
+  const puedeSubir = puede('adjuntar')
+
+  const subir = async (lista) => {
+    setError(null)
+    const archivos = [...lista]
+    const malos = archivos.filter((a) => !EXTENSIONES.includes(extension(a.name)) || a.size > MAX_MB * 1024 * 1024 || a.size === 0)
+    if (malos.length) setError(`No se subieron: ${malos.map((a) => a.name).join(', ')}. Se admiten PDF, imágenes, Word, Excel y texto de hasta ${MAX_MB} MB.`)
+    for (const a of archivos.filter((x) => !malos.includes(x))) {
+      setSubiendo((s) => [...s, a.name])
+      try {
+        const id = `${Date.now().toString(36)}${crypto.getRandomValues(new Uint8Array(2)).reduce((s, b) => s + b.toString(16).padStart(2, '0'), '')}`
+        const path = `adjuntos/${c.fecha.slice(0, 4)}/${c.id}/${id}-${nombreSeguro(a.name)}`
+        const { sha } = await store.backend.subirArchivo(path, await aBase64(a), `${c.nombre}: archivo adjunto ${a.name}`.slice(0, 200))
+        store.parchar(c.id, { [`adjuntos.${id}`]: { nombre: a.name, tipo: a.type, tamano: a.size, path, sha, at: new Date().toISOString(), por: store.sesion?.nombre } }, `Archivo adjunto: ${a.name}`)
+        avisar(`Adjuntado: ${a.name}`)
+      } catch (e) {
+        setError(e instanceof ErrorRed ? `Sin conexión: ${a.name} no se subió. Los archivos necesitan internet.` : `${a.name}: ${e.message}`)
+      } finally {
+        setSubiendo((s) => s.filter((n) => n !== a.name))
+      }
+    }
+  }
+
+  const bajar = async (a) => {
+    try { descargar(a.nombre, await store.backend.leerArchivo(a.path), a.tipo || 'application/octet-stream') } catch (e) {
+      avisar(e instanceof ErrorRed ? 'Sin conexión: no se pudo descargar.' : e.message, 'alerta')
+    }
+  }
+
+  const quitar = async (a) => {
+    if (!confirm(`¿Quitar "${a.nombre}"? El historial del repositorio conserva una copia.`)) return
+    try {
+      await store.backend.borrarArchivo(a.path, a.sha, `${c.nombre}: archivo quitado ${a.nombre}`.slice(0, 200))
+      store.parchar(c.id, { [`adjuntos.${a.id}.quitado`]: { at: new Date().toISOString(), por: store.sesion?.nombre } }, `Archivo quitado: ${a.nombre}`)
+      avisar('Archivo quitado')
+    } catch (e) { avisar(e instanceof ErrorRed ? 'Sin conexión: no se pudo quitar.' : e.message, 'alerta') }
+  }
+
+  return (
+    <div className="pila-grande">
+      {puedeSubir && (
+        <div className={`soltar ${encima ? 'soltar-encima' : ''}`}
+          onDragOver={(e) => { e.preventDefault(); setEncima(true) }} onDragLeave={() => setEncima(false)}
+          onDrop={(e) => { e.preventDefault(); setEncima(false); subir(e.dataTransfer.files) }}>
+          <Icon n="clip" s={22} />
+          <div>
+            <strong>Arrastre archivos aquí o</strong>{' '}
+            <button className="btn-enlace" onClick={() => entrada.current?.click()}>elíjalos del equipo</button>
+            <small>Actas, permisos, fotos, facturas. Hasta {MAX_MB} MB cada uno. No adjunte documentos con datos de donantes.</small>
+          </div>
+          <input ref={entrada} type="file" multiple hidden accept={EXTENSIONES.map((x) => `.${x}`).join(',')}
+            onChange={(e) => { subir(e.target.files); e.target.value = '' }} />
+        </div>
+      )}
+      {error && <p className="alerta alerta-mal alerta-chica" role="alert"><Icon n="alerta" s={16} /> {error}</p>}
+
+      <section className="tarjeta">
+        <h2>Archivos de la campaña</h2>
+        {vigentes.length === 0 && subiendo.length === 0
+          ? <p className="suave">{puedeSubir ? 'Aún no hay archivos. Use el recuadro de arriba para adjuntar el primero.' : 'Esta campaña no tiene archivos.'}</p>
+          : (
+            <ul className="adjuntos">
+              {subiendo.map((n) => (
+                <li key={`s-${n}`} className="adj-subiendo">
+                  <span className="adj-tipo">{extension(n)}</span>
+                  <span className="adj-txt"><strong>{n}</strong><small>Subiendo…</small></span>
+                </li>
+              ))}
+              {vigentes.map((a) => (
+                <li key={a.id}>
+                  <span className="adj-tipo">{extension(a.nombre)}</span>
+                  <span className="adj-txt"><strong>{a.nombre}</strong><small>{pesoLegible(a.tamano)} · {a.por} · {fmtFechaHora(a.at)}</small></span>
+                  <button className="btn btn-sec btn-peq" onClick={() => bajar(a)}><Icon n="descargar" s={15} /> Descargar</button>
+                  {puede('quitarAdjuntos') && <button className="btn-icono" aria-label={`Quitar ${a.nombre}`} onClick={() => quitar(a)}><Icon n="x" s={16} /></button>}
+                </li>
+              ))}
+            </ul>
+          )}
+        {quitados.length > 0 && (
+          <details className="quitados">
+            <summary>{quitados.length} {quitados.length === 1 ? 'archivo quitado' : 'archivos quitados'}</summary>
+            <ul>{quitados.map((a) => <li key={a.id}>{a.nombre} · quitado por {a.quitado.por}, {fmtFechaHora(a.quitado.at)}</li>)}</ul>
+          </details>
+        )}
+      </section>
+    </div>
+  )
+}
+
+// ==================== Auditoría ====================
+const RESULTADOS = [
+  { id: 'conforme', nombre: 'Conforme', tono: 'bien' },
+  { id: 'observaciones', nombre: 'Con observaciones', tono: 'alerta' },
+  { id: 'no-conforme', nombre: 'No conforme', tono: 'mal' },
+]
+
+function evidencia(c, id) {
+  const ls = FRANJAS.map((f) => c.temperaturas?.[f.id]).filter(Boolean)
+  return {
+    sihevi: c.sihevi?.at && fmtFechaHora(c.sihevi.at),
+    contacto: [c.contacto?.nombre, c.contacto?.telefono, c.contacto?.correo].filter(Boolean).join(' · '),
+    inventario: c.inventario?.cerrado && `Cerrado por ${c.inventario.por}`,
+    temperatura: ls.length && `${ls.length} ${ls.length === 1 ? 'lectura' : 'lecturas'}, firmadas por ${[...new Set(ls.map((l) => l.firma))].join(', ')}`,
+    temperaturaRev: c.controlRevisadoPor && `Revisó ${c.controlRevisadoPor}`,
+    envio: c.envio?.salida && c.envio?.recibido && `Envío ${c.envio.salida.responsable || '—'}, recibido ${c.envio.recibido.responsable || '—'}`,
+    envioRev: c.envio?.revisadoPor && `Revisó ${c.envio.revisadoPor}`,
+    evaluacion: c.evaluacion?.cerrada && `${totalDonantes(c.evaluacion)} donantes · cerró ${c.evaluacion.por ?? 'importación'}`,
+    costos: c.costos?.registrado && `${fmtPesos(totalCostos(c.costos))} · ${c.costos.por}`,
+  }[id]
+}
+
+function Auditoria({ c, store, config, hoy }) {
+  const avisar = useAviso()
+  const [form, setForm] = useState(null)
+  const [error, setError] = useState(null)
+  const [persona, setPersona] = useState('')
+  const reqs = requisitosCierre(c, hoy)
+  const auditorias = Object.entries(c.auditorias ?? {}).map(([id, a]) => ({ id, ...a })).sort((a, b) => b.at.localeCompare(a.at))
+  const historial = [...(c.historial ?? [])].reverse()
+  const personas = [...new Set(historial.map((h) => h.por))].sort()
+  const lista = persona ? historial.filter((h) => h.por === persona) : historial
+  const puedeAuditar = !store.soloLectura() && store.puede('auditar')
+
+  const guardar = () => {
+    if (!form.resultado) return setError('Elija el resultado.')
+    if (form.resultado !== 'conforme' && !form.hallazgos.trim()) return setError('Describa los hallazgos.')
+    const id = Date.now().toString(36)
+    const nombre = RESULTADOS.find((r) => r.id === form.resultado).nombre
+    store.parchar(c.id, { [`auditorias.${id}`]: { resultado: form.resultado, hallazgos: form.hallazgos.trim(), acciones: form.acciones.trim(), por: store.sesion?.nombre, at: new Date().toISOString() } },
+      `Auditoría registrada: ${nombre}`)
+    avisar('Auditoría registrada', form.resultado === 'conforme' ? 'bien' : 'alerta')
+    setForm(null)
+  }
+
+  return (
+    <div className="pila-grande">
+      <div className="fila-der"><a className="btn btn-sec btn-peq" href={`#/imprimir/auditoria/${c.id}`}><Icon n="imprimir" s={15} /> Informe de auditoría</a></div>
+      <div className="rejilla-resumen">
+        <section className="tarjeta">
+          <h2>Verificación del proceso</h2>
+          <ul className="requisitos requisitos-evidencia">
+            {reqs.map((r) => (
+              <li key={r.id} className={r.ok ? 'req-ok' : 'req-falta'}>
+                <span className="req-marca">{r.ok ? <Icon n="ok" s={13} /> : <Icon n="x" s={12} />}</span>
+                <span><span>{r.nombre}</span>{r.ok && evidencia(c, r.id) && <small>{evidencia(c, r.id)}</small>}</span>
+              </li>
+            ))}
+            <li className={c.cierre ? 'req-ok' : 'req-falta'}>
+              <span className="req-marca">{c.cierre ? <Icon n="ok" s={13} /> : <Icon n="x" s={12} />}</span>
+              <span><span>Campaña cerrada</span>{c.cierre && <small>{c.cierre.por} · {fmtFechaHora(c.cierre.at)}</small>}</span>
+            </li>
+            <li className={c.agradecimiento ? 'req-ok' : 'req-falta'}>
+              <span className="req-marca">{c.agradecimiento ? <Icon n="ok" s={13} /> : <Icon n="x" s={12} />}</span>
+              <span><span>Agradecimiento al contacto</span>{c.agradecimiento && <small>{CANALES[c.agradecimiento.canal]} · {c.agradecimiento.por}</small>}</span>
+            </li>
+          </ul>
+        </section>
+
+        <section className="tarjeta">
+          <div className="tarjeta-cab">
+            <h2>Auditorías</h2>
+            {puedeAuditar && <button className="btn btn-sec btn-peq" onClick={() => { setError(null); setForm({ resultado: '', hallazgos: '', acciones: '' }) }}><Icon n="mas" s={15} /> Registrar</button>}
+          </div>
+          {auditorias.length === 0
+            ? <p className="suave">Esta campaña aún no ha sido auditada.</p>
+            : (
+              <ul className="auditorias">
+                {auditorias.map((a) => {
+                  const r = RESULTADOS.find((x) => x.id === a.resultado)
+                  return (
+                    <li key={a.id}>
+                      <div className="aud-cab"><Etiqueta tono={r?.tono}>{r?.nombre}</Etiqueta><small>{a.por} · {fmtFechaHora(a.at)}</small></div>
+                      {a.hallazgos && <p><b>Hallazgos.</b> {a.hallazgos}</p>}
+                      {a.acciones && <p><b>Acciones.</b> {a.acciones}</p>}
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          {Object.values(c.reaperturas ?? {}).length > 0 && (
+            <p className="alerta alerta-aviso alerta-chica"><Icon n="abierto" s={16} /> Reabierta {Object.values(c.reaperturas).length} {Object.values(c.reaperturas).length === 1 ? 'vez' : 'veces'} después de cerrada. Los motivos están en la trazabilidad.</p>
+          )}
+        </section>
+      </div>
+
+      <section className="tarjeta">
+        <div className="tarjeta-cab">
+          <div>
+            <h2>Trazabilidad de cambios</h2>
+            <p className="suave">Quién hizo qué y cuándo. Cada cambio también queda como registro permanente en el repositorio.</p>
+          </div>
+          {personas.length > 1 && (
+            <label className="filtro">Persona
+              <select value={persona} onChange={(e) => setPersona(e.target.value)}>
+                <option value="">Todas</option>
+                {personas.map((p) => <option key={p}>{p}</option>)}
+              </select>
+            </label>
+          )}
+        </div>
+        {lista.length === 0
+          ? <p className="suave">Sin registros.</p>
+          : (
+            <ol className="linea-tiempo">
+              {lista.map((h, i) => (
+                <li key={i} style={{ '--i': Math.min(i, 12) }}>
+                  <span className="lt-punto" aria-hidden="true" />
+                  <div><strong>{h.accion}</strong><small>{h.por} · {fmtFechaHora(h.at)}</small></div>
+                </li>
+              ))}
+            </ol>
+          )}
+      </section>
+
+      <Hoja abierta={!!form} titulo="Registrar auditoría" sub={c.nombre} onCerrar={() => setForm(null)}
+        pie={<>
+          <button className="btn btn-sec" onClick={() => setForm(null)}>Cancelar</button>
+          <button className="btn btn-pri" onClick={guardar}>Registrar auditoría</button>
+        </>}>
+        {form && (
+          <div className="pila">
+            <div>
+              <span className="campo-et">Resultado</span>
+              <Segmentos nombre="Resultado" valor={form.resultado} onChange={(v) => setForm({ ...form, resultado: v })} opciones={RESULTADOS} />
+            </div>
+            <Campo etiqueta={form.resultado && form.resultado !== 'conforme' ? 'Hallazgos (obligatorio)' : 'Hallazgos'}>
+              <textarea rows={4} value={form.hallazgos} onChange={(e) => setForm({ ...form, hallazgos: e.target.value })} />
+            </Campo>
+            <Campo etiqueta="Acciones correctivas o de mejora"><textarea rows={3} value={form.acciones} onChange={(e) => setForm({ ...form, acciones: e.target.value })} /></Campo>
+            {error && <p className="msg-error" role="alert"><Icon n="alerta" s={16} /> {error}</p>}
+          </div>
+        )}
+      </Hoja>
+    </div>
+  )
+}

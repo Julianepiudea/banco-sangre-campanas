@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useEstado } from '../App.jsx'
 import { Campo, Contador, Hoja, Icon, ir, Segmentos, useAviso } from '../ui.jsx'
-import { cruces, hoyISO, nuevoId, validarCampana } from '../lib/rules.js'
+import { cruces, describirCambios, hoyISO, nuevoId, validarCampana } from '../lib/rules.js'
 import { MUNICIPIOS } from '../lib/catalogos.js'
 
 const VACIA = (fecha) => ({
@@ -30,10 +30,21 @@ export function SelectorPersonas({ personas, valor, onChange, etiqueta }) {
   )
 }
 
-export function FormularioCampana({ store, onCerrar, fecha, campana }) {
+export function FormularioCampana({ store, onCerrar, fecha, campana, nombre: nombreInicial }) {
   const { campanas, config } = useEstado(store)
   const avisar = useAviso()
-  const [f, setF] = useState(() => (campana ? structuredClone(campana) : VACIA(fecha)))
+  const [f, setF] = useState(() => {
+    if (campana) return structuredClone(campana)
+    const base = VACIA(fecha)
+    // Al volver a un sitio, se proponen los datos de la última jornada.
+    const previa = nombreInicial && Object.values(campanas).map((r) => r.data)
+      .filter((c) => c.nombre.trim().toLowerCase() === nombreInicial.trim().toLowerCase())
+      .sort((a, b) => b.fecha.localeCompare(a.fecha))[0]
+    return previa
+      ? { ...base, nombre: previa.nombre, direccion: previa.direccion ?? '', municipio: previa.municipio ?? base.municipio, departamento: previa.departamento ?? base.departamento,
+        contacto: { ...base.contacto, ...previa.contacto }, tipoSitio: previa.tipoSitio ?? base.tipoSitio }
+      : base
+  })
   const [errores, setErrores] = useState({})
   const personal = (config.data.personal ?? []).filter((p) => p.activo !== false || [...f.bacteriologos, ...f.auxiliares].includes(p.id))
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }))
@@ -72,7 +83,8 @@ export function FormularioCampana({ store, onCerrar, fecha, campana }) {
         if (JSON.stringify(f[k]) !== JSON.stringify(campana[k])) cambios[k] = f[k]
       }
       if (!Object.keys(cambios).length) return onCerrar()
-      const detalle = cambios.fecha ? `Reprogramada del ${campana.fecha} al ${f.fecha}` : `Datos actualizados: ${Object.keys(cambios).join(', ')}`
+      const partes = describirCambios(campana, f, (id) => (config.data.personal ?? []).find((p) => p.id === id)?.nombre ?? id)
+      const detalle = `${cambios.fecha ? 'Reprogramada. ' : 'Datos actualizados. '}${partes.join('; ')}`.slice(0, 600)
       store.parchar(campana.id, cambios, detalle)
       avisar(campana.sihevi?.registrada && (cambios.fecha || cambios.horaInicio || cambios.horaFin || cambios.direccion)
         ? 'Guardado. Recuerde actualizar este cambio en SIHEVI-INS.' : 'Cambios guardados', campana.sihevi?.registrada && cambios.fecha ? 'alerta' : 'bien')

@@ -1,7 +1,53 @@
 import { useEstado } from '../App.jsx'
 import { Icon } from '../ui.jsx'
-import { CRITERIOS, fechaDMA, FRANJAS, hora12, horario, totalDonantes } from '../lib/rules.js'
-import { INVENTARIO } from '../lib/catalogos.js'
+import { CRITERIOS, fechaDMA, fmtPesos, FRANJAS, hora12, horario, requisitosCierre, subtotalCosto, totalCostos, totalDonantes } from '../lib/rules.js'
+import { COSTOS, INVENTARIO } from '../lib/catalogos.js'
+
+const fh = (at) => (at ? new Date(at).toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' }) : '')
+const RESULTADO = { conforme: 'Conforme', observaciones: 'Con observaciones', 'no-conforme': 'No conforme' }
+
+function InformeAuditoria({ c }) {
+  const reqs = requisitosCierre(c)
+  const auds = Object.values(c.auditorias ?? {}).sort((a, b) => a.at.localeCompare(b.at))
+  return (
+    <div className="hoja-imp">
+      <Encabezado titulo="Informe de auditoría de campaña extramural" codigo={fechaDMA(c.fecha)} />
+      <p><b>Campaña:</b> {c.nombre} &nbsp; <b>Fecha:</b> {fechaDMA(c.fecha)} &nbsp; <b>Horario:</b> {horario(c)}</p>
+      <p><b>Dirección:</b> {[c.direccion, c.municipio].filter(Boolean).join(', ')} &nbsp; <b>Responsable en el sitio:</b> {c.contacto?.nombre}</p>
+      <p><b>Estado:</b> {c.cancelada ? `Cancelada (${c.motivoCancelacion})` : c.cierre ? `Cerrada por ${c.cierre.por} el ${fh(c.cierre.at)}` : 'Abierta'}</p>
+      <table className="imp-tabla imp-compacta">
+        <thead><tr><th>Requisito</th><th>Cumple</th></tr></thead>
+        <tbody>{reqs.map((r) => <tr key={r.id}><td>{r.nombre}</td><td className="c">{r.ok ? 'Sí' : 'No'}</td></tr>)}</tbody>
+      </table>
+      <table className="imp-tabla imp-compacta">
+        <thead><tr><th>Donantes aceptados</th><th>Diferidos</th><th>Reacciones</th><th>Costo total</th><th>Agradecimiento</th></tr></thead>
+        <tbody><tr><td className="c">{c.evaluacion?.aptos}</td><td className="c">{c.evaluacion?.diferidos}</td><td className="c">{c.evaluacion?.reacciones}</td>
+          <td className="c">{c.costos?.registrado ? fmtPesos(totalCostos(c.costos)) : ''}</td><td>{c.agradecimiento ? `${c.agradecimiento.canal}, ${fh(c.agradecimiento.at)}` : 'Pendiente'}</td></tr></tbody>
+      </table>
+      {c.costos?.registrado && (
+        <table className="imp-tabla imp-compacta">
+          <thead><tr><th>Rubro</th><th>Cantidad</th><th>Valor unitario</th><th>Subtotal</th></tr></thead>
+          <tbody>{COSTOS.filter((k) => subtotalCosto(c.costos.items?.[k.id])).map((k) => {
+            const r = c.costos.items[k.id]
+            return <tr key={k.id}><td>{k.nombre}</td><td className="c">{r.cantidad || 1}</td><td className="c">{fmtPesos(Number(r.valor))}</td><td className="c">{fmtPesos(subtotalCosto(r))}</td></tr>
+          })}</tbody>
+        </table>
+      )}
+      <h2 className="imp-sub">Auditorías</h2>
+      {auds.length === 0 ? <p>Sin auditorías registradas.</p> : (
+        <table className="imp-tabla imp-compacta">
+          <thead><tr><th>Fecha</th><th>Auditor(a)</th><th>Resultado</th><th>Hallazgos</th><th>Acciones</th></tr></thead>
+          <tbody>{auds.map((a) => <tr key={a.at}><td>{fh(a.at)}</td><td>{a.por}</td><td>{RESULTADO[a.resultado]}</td><td>{a.hallazgos}</td><td>{a.acciones}</td></tr>)}</tbody>
+        </table>
+      )}
+      <h2 className="imp-sub">Trazabilidad</h2>
+      <table className="imp-tabla imp-compacta">
+        <thead><tr><th>Fecha</th><th>Persona</th><th>Acción</th></tr></thead>
+        <tbody>{(c.historial ?? []).map((h, i) => <tr key={i}><td>{fh(h.at)}</td><td>{h.por}</td><td>{h.accion}</td></tr>)}</tbody>
+      </table>
+    </div>
+  )
+}
 
 const Encabezado = ({ codigo, version, titulo }) => (
   <>
@@ -133,6 +179,7 @@ export function Impresion({ store, ruta }) {
   else if (c && formato === 'fo-105') doc = <FO105 c={c} />
   else if (c && formato === 'fo-106') doc = <FO106 c={c} />
   else if (c && formato === 'inventario') doc = <FichaInventario c={c} />
+  else if (c && formato === 'auditoria') doc = <InformeAuditoria c={c} />
   return (
     <div className="impresion">
       <div className="imp-barra no-imprimir">

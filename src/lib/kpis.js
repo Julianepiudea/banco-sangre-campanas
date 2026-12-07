@@ -1,4 +1,5 @@
-import { CRITERIOS, diferenciasEnvio, estadoControl, hoyISO, lecturas, totalDonantes } from './rules.js'
+import { CRITERIOS, diferenciasEnvio, estaCerrada, estadoControl, hoyISO, lecturas, subtotalCosto, totalCostos, totalDonantes } from './rules.js'
+import { COSTOS } from './catalogos.js'
 
 const pct = (n, d) => (d ? (n / d) * 100 : null)
 
@@ -54,6 +55,25 @@ export function indicadores(campanas, hoy = hoyISO()) {
     pctEvaluadas: pct(evaluadas.length, realizadas.length),
     enviosConDiferencia: conEnvio.filter((c) => diferenciasEnvio(c).length).length,
     envios: conEnvio.length,
+    pctCerradas: pct(gestionadas.filter(estaCerrada).length, gestionadas.length),
+    ...costos(vigentes),
+  }
+}
+
+// El costo por donante solo usa campañas que tienen a la vez costos y evaluación.
+export function costos(campanas) {
+  const con = campanas.filter((c) => !c.cancelada && c.costos?.registrado)
+  const porRubro = COSTOS.map((k) => ({ ...k, valor: con.reduce((s, c) => s + subtotalCosto(c.costos.items?.[k.id]), 0) }))
+  const total = porRubro.reduce((s, r) => s + r.valor, 0)
+  const ambas = con.filter((c) => c.evaluacion?.cerrada)
+  const aptos = ambas.reduce((s, c) => s + Number(c.evaluacion.aptos || 0), 0)
+  const costoAmbas = ambas.reduce((s, c) => s + totalCostos(c.costos), 0)
+  return {
+    costoTotal: con.length ? total : null,
+    campanasConCostos: con.length,
+    costoPorCampana: con.length ? total / con.length : null,
+    costoPorAceptado: aptos ? costoAmbas / aptos : null,
+    costosPorRubro: porRubro,
   }
 }
 

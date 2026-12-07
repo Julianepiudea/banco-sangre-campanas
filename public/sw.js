@@ -1,6 +1,6 @@
 // Guarda solo la aplicación (HTML, JS, CSS, fuentes) para que abra sin internet.
 // Nunca toca las peticiones a GitHub: los datos no pasan por esta caché.
-const CACHE = 'bs-app-v1'
+const CACHE = 'bs-app-v2'
 
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', (e) => {

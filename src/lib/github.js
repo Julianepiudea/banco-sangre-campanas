@@ -9,6 +9,7 @@ export const REPO = {
 }
 
 const API = 'https://api.github.com'
+const rutaUrl = (p) => p.split('/').map(encodeURIComponent).join('/')
 
 export class ErrorConflicto extends Error {}
 export class ErrorAutorizacion extends Error {}
@@ -104,6 +105,39 @@ export function backendGitHub(sesion) {
       })
       if (!r) throw new ErrorAutorizacion('No se encontró el repositorio de datos o el token no tiene acceso.')
       return { sha: r.content.sha }
+    },
+
+    // Archivos adjuntos: viven en el mismo repositorio privado, fuera de la carpeta de campañas.
+    async subirArchivo(path, base64, mensaje) {
+      if (!escritor) throw new ErrorAutorizacion('Este usuario es de solo consulta.')
+      const r = await llamar(`${API}/repos/${REPO.owner}/${REPO.datos}/contents/${rutaUrl(path)}`, escritor, {
+        method: 'PUT',
+        body: JSON.stringify({ message: mensaje, content: base64, author: autor }),
+      })
+      if (!r) throw new ErrorAutorizacion('No se encontró el repositorio de datos o el token no tiene acceso.')
+      return { sha: r.content.sha }
+    },
+
+    async leerArchivo(path) {
+      let r
+      try {
+        r = await fetch(`${API}/repos/${REPO.owner}/${REPO.datos}/contents/${rutaUrl(path)}`, {
+          cache: 'no-store',
+          headers: { Accept: 'application/vnd.github.raw+json', 'X-GitHub-Api-Version': '2022-11-28', Authorization: `Bearer ${lector}` },
+        })
+      } catch (e) { throw new ErrorRed(e.message) }
+      if (r.status === 404) throw new Error('El archivo ya no está en el repositorio.')
+      if (r.status === 401 || r.status === 403) throw new ErrorAutorizacion('GitHub rechazó la descarga: revise el token.')
+      if (!r.ok) throw new ErrorRed(`GitHub respondió ${r.status}`)
+      return r.blob()
+    },
+
+    async borrarArchivo(path, sha, mensaje) {
+      if (!escritor) throw new ErrorAutorizacion('Este usuario es de solo consulta.')
+      await llamar(`${API}/repos/${REPO.owner}/${REPO.datos}/contents/${rutaUrl(path)}`, escritor, {
+        method: 'DELETE',
+        body: JSON.stringify({ message: mensaje, sha, author: autor }),
+      })
     },
 
     leerBoveda: () => leerBovedaAutenticada(lector),

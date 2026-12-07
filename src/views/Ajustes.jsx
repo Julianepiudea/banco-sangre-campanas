@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useEstado } from '../App.jsx'
-import { Campo, Hoja, Icon, Segmentos, useAviso } from '../ui.jsx'
-import { rolesPersonal, rolesUsuario } from '../lib/catalogos.js'
+import { Campo, CampoClave, Hoja, Icon, Segmentos, useAviso } from '../ui.jsx'
+import { PERMISOS, permitido, PLANTILLA_AGRADECIMIENTO, rolesPersonal, rolesUsuario } from '../lib/catalogos.js'
+import { mensajeAgradecimiento } from '../lib/rules.js'
 import { agregarUsuario, cambiarContrasena, generarContrasenaTemporal, idUsuario, MIN_CONTRASENA, sellarTokens, validarContrasena } from '../lib/crypto.js'
 import { descargar } from '../lib/export.js'
 
@@ -20,6 +21,8 @@ export function Ajustes({ store }) {
         <Rangos store={store} rangos={config.data.rangos} editable={admin} />
         <Personal store={store} personal={config.data.personal ?? []} editable={admin} />
         {admin && !demo && <Usuarios store={store} usuarios={config.data.usuarios ?? []} />}
+        <Permisos store={store} permisos={config.data.permisos} editable={admin} />
+        <Seguimiento store={store} config={config.data} editable={admin} />
         {admin && (
           <section className="tarjeta">
             <h2>Copia de seguridad</h2>
@@ -142,8 +145,8 @@ function MiContrasena({ store }) {
       <Hoja abierta={abierta} titulo="Cambiar contraseña" onCerrar={() => setAbierta(false)}
         pie={<button className="btn btn-pri" disabled={ocupado} onClick={guardar}>{ocupado ? 'Cifrando…' : 'Guardar'}</button>}>
         <div className="pila">
-          <Campo etiqueta="Nueva contraseña" ayuda={`Mínimo ${MIN_CONTRASENA} caracteres.`}><input type="password" autoComplete="new-password" value={a} onChange={(e) => setA(e.target.value)} /></Campo>
-          <Campo etiqueta="Repítala"><input type="password" autoComplete="new-password" value={b} onChange={(e) => setB(e.target.value)} /></Campo>
+          <CampoClave etiqueta="Nueva contraseña" ayuda={`Mínimo ${MIN_CONTRASENA} caracteres.`} autoComplete="new-password" value={a} onChange={(e) => setA(e.target.value)} />
+          <CampoClave etiqueta="Repítala" autoComplete="new-password" value={b} onChange={(e) => setB(e.target.value)} />
           {error && <p className="msg-error" role="alert"><Icon n="alerta" s={16} /> {error}</p>}
         </div>
       </Hoja>
@@ -257,12 +260,84 @@ function RotarTokens({ store }) {
         pie={<button className="btn btn-pri" disabled={!f?.lectura || !f?.escritura} onClick={guardar}>Cifrar y guardar</button>}>
         {f && (
           <div className="pila">
-            <Campo etiqueta="Nuevo token de lectura"><input type="password" autoComplete="off" value={f.lectura} onChange={(e) => setF({ ...f, lectura: e.target.value })} /></Campo>
-            <Campo etiqueta="Nuevo token de escritura"><input type="password" autoComplete="off" value={f.escritura} onChange={(e) => setF({ ...f, escritura: e.target.value })} /></Campo>
+            <CampoClave etiqueta="Nuevo token de lectura" que="token" autoComplete="off" value={f.lectura} onChange={(e) => setF({ ...f, lectura: e.target.value })} />
+            <CampoClave etiqueta="Nuevo token de escritura" que="token" autoComplete="off" value={f.escritura} onChange={(e) => setF({ ...f, escritura: e.target.value })} />
             {error && <p className="msg-error" role="alert"><Icon n="alerta" s={16} /> {error}</p>}
           </div>
         )}
       </Hoja>
+    </section>
+  )
+}
+
+function Permisos({ store, permisos, editable }) {
+  const avisar = useAviso()
+  const cambiar = (accion, valor) => {
+    store.parcharConfig({ [`permisos.registro.${accion}`]: valor }, `Permiso de Registro: ${PERMISOS.find((p) => p.id === accion).nombre}, ${valor ? 'sí' : 'no'}`)
+    avisar('Permiso actualizado. Rige desde el próximo cambio de pantalla de cada persona.')
+  }
+  return (
+    <section className="tarjeta pila">
+      <div>
+        <h2>Permisos por perfil</h2>
+        <p className="suave">Administración puede todo. Consulta solo ve. Lo que puede hacer Registro lo decide Administración aquí.</p>
+      </div>
+      <div className="tabla-marco">
+        <table className="tabla permisos">
+          <thead><tr><th>Acción</th><th className="c">Administración</th><th className="c">Registro</th><th className="c">Consulta</th></tr></thead>
+          <tbody>
+            {PERMISOS.map((p) => (
+              <tr key={p.id}>
+                <th scope="row">{p.nombre}</th>
+                <td className="c"><input type="checkbox" checked disabled aria-label={`${p.nombre}: Administración`} /></td>
+                <td className="c"><input type="checkbox" checked={permitido('registro', p.id, permisos)} disabled={!editable}
+                  aria-label={`${p.nombre}: Registro`} onChange={(e) => cambiar(p.id, e.target.checked)} /></td>
+                <td className="c"><input type="checkbox" checked={false} disabled aria-label={`${p.nombre}: Consulta`} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="campo-ayuda">Estos permisos los aplica la herramienta. GitHub solo distingue entre leer y escribir: Administración y Registro comparten el token de escritura.</p>
+    </section>
+  )
+}
+
+const EJEMPLO = { nombre: 'Universidad Ejemplo', fecha: '2026-03-14', contacto: { nombre: 'Ana Ruiz' }, evaluacion: { aptos: 32, diferidos: 6 } }
+
+function Seguimiento({ store, config, editable }) {
+  const avisar = useAviso()
+  const [meses, setMeses] = useState(String(config.mesesParaVolver ?? 6))
+  const [plantilla, setPlantilla] = useState(config.mensajeAgradecimiento?.trim() || PLANTILLA_AGRADECIMIENTO)
+  const guardar = () => {
+    const m = Number(meses)
+    if (!Number.isInteger(m) || m < 1 || m > 36) return avisar('Los meses deben ser un número entre 1 y 36.', 'alerta')
+    const p = plantilla.trim() === PLANTILLA_AGRADECIMIENTO ? '' : plantilla.trim()
+    store.parcharConfig({ mesesParaVolver: m, mensajeAgradecimiento: p }, 'Seguimiento a sitios y mensaje de agradecimiento')
+    avisar('Guardado')
+  }
+  return (
+    <section className="tarjeta pila">
+      <div>
+        <h2>Seguimiento a sitios y agradecimiento</h2>
+        <p className="suave">Inicio avisa qué sitios ya pueden recibir otra campaña. Al cerrar una campaña se propone este mensaje para el responsable del sitio.</p>
+      </div>
+      <Campo etiqueta="Meses para volver a un sitio" className="campo-corto">
+        <input inputMode="numeric" value={meses} disabled={!editable} onChange={(e) => setMeses(e.target.value.replace(/D/g, '').slice(0, 2))} />
+      </Campo>
+      <Campo etiqueta="Mensaje de agradecimiento" ayuda="Marcadores: {responsable} {sitio} {fecha} {aceptados} {diferidos} {total}">
+        <textarea rows={5} value={plantilla} disabled={!editable} onChange={(e) => setPlantilla(e.target.value)} />
+      </Campo>
+      <div className="vista-previa">
+        <span className="campo-et">Así se verá</span>
+        <p>{mensajeAgradecimiento(EJEMPLO, plantilla)}</p>
+      </div>
+      {editable && (
+        <div className="cab-acciones">
+          <button className="btn btn-pri" onClick={guardar}>Guardar</button>
+          <button className="btn btn-sec" onClick={() => setPlantilla(PLANTILLA_AGRADECIMIENTO)}>Restaurar mensaje original</button>
+        </div>
+      )}
     </section>
   )
 }

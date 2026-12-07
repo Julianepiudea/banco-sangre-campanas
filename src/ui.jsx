@@ -36,6 +36,15 @@ const TRAZOS = {
   historia: 'M4 12a8 8 0 1 0 2.5-5.8L4 8.5M4 4v4.5h4.5M12 8v4l3 2',
   gota: 'M12 3s7 8 7 12.5a7 7 0 0 1-14 0C5 11 12 3 12 3Z',
   lista: 'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01',
+  ojo: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12ZM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z',
+  ojoNo: 'M3 3l18 18M10.6 5.6A9.6 9.6 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.9 3.7M6.6 6.7C3.9 8.5 2.5 12 2.5 12S6 18.5 12 18.5c1.8 0 3.4-.6 4.7-1.4M9.9 9.9a3 3 0 0 0 4.2 4.2',
+  clip: 'M20 11.5 12.2 19.3a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7L9.8 16.9a1.7 1.7 0 0 1-2.4-2.4L15 7',
+  moneda: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM15 8.5c-.6-.9-1.7-1.5-3-1.5-1.9 0-3 1-3 2.3 0 3.2 6 1.9 6 5 0 1.4-1.2 2.4-3 2.4-1.4 0-2.6-.6-3.2-1.6M12 5.5V7M12 17v1.5',
+  escudo: 'M12 3l8 3v6c0 4.6-3.4 8.3-8 9-4.6-.7-8-4.4-8-9V6l8-3ZM8.5 12l2.5 2.5 4.5-5',
+  enviar: 'M21 3 10 14M21 3l-7 18-4-7-7-4 18-7Z',
+  archivo: 'M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8l-5-5ZM14 3v5h5',
+  copiar: 'M9 9h10.5v11.5H9zM15 9V4.5H4.5V15H9',
+  abierto: 'M6 11h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1ZM8 11V7a4 4 0 0 1 7.7-1.5',
 }
 export function Icon({ n, s = 20, ...p }) {
   return (
@@ -142,6 +151,22 @@ export function Campo({ etiqueta, error, ayuda, children, className = '' }) {
       {children}
       {error ? <span className="campo-msg" role="alert">{error}</span> : ayuda ? <span className="campo-ayuda">{ayuda}</span> : null}
     </label>
+  )
+}
+
+// Contraseñas y tokens: el botón permite ver lo escrito para corregir errores de digitación.
+export function CampoClave({ etiqueta, ayuda, error, que = 'contraseña', ...input }) {
+  const [ver, setVer] = useState(false)
+  return (
+    <Campo etiqueta={etiqueta} ayuda={ayuda} error={error}>
+      <span className="clave-marco">
+        <input {...input} type={ver ? 'text' : 'password'} spellCheck="false" autoCapitalize="none" />
+        <button type="button" className="clave-ver" aria-pressed={ver} aria-label={ver ? `Ocultar ${que}` : `Mostrar ${que}`}
+          title={ver ? `Ocultar ${que}` : `Mostrar ${que}`} onClick={() => setVer((v) => !v)}>
+          <Icon n={ver ? 'ojoNo' : 'ojo'} s={19} />
+        </button>
+      </span>
+    </Campo>
   )
 }
 

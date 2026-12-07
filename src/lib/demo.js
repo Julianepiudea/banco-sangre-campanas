@@ -72,16 +72,44 @@ export function generarDemo(hoy = hoyISO()) {
         sitio: 'Espacio adecuado y ventilado.', transporte: 'Puntual.', observaciones: '',
         cerrada: true, por: 'Laura Demo', at: `${f}T20:00:00.000Z`,
       }
+      const refrigerio = 2500 + Math.round(r() * 4) * 500
+      c.costos = {
+        registrado: true, por: 'Laura Demo', at: `${f}T20:30:00.000Z`,
+        items: {
+          carpa: tipoSitio === 'carpa' ? { cantidad: 1, valor: 180000 } : { cantidad: '', valor: '' },
+          refrigerios: { cantidad: total, valor: refrigerio },
+          almuerzos: { cantidad: 3, valor: 18000 },
+          transporte: { cantidad: 1, valor: 120000 + Math.round(r() * 6) * 10000 },
+          insumos: { cantidad: 1, valor: 60000 + Math.round(r() * 8) * 5000 },
+          repeticiones: { cantidad: '', valor: '' },
+          otros: { cantidad: '', valor: '' },
+        },
+      }
+      c.cierre = { por: 'Laura Demo', at: `${f}T21:00:00.000Z` }
+      c.agradecimiento = { canal: 'whatsapp', por: 'Laura Demo', at: `${f}T21:05:00.000Z` }
     }
     out.push(c)
   }
   // Campañas recientes que quedaron a medio camino, para ver los pendientes.
   const recientes = out.filter((c) => c.fecha < hoy).slice(-3)
-  if (recientes[0]) { delete recientes[0].evaluacion; delete recientes[0].envio }
+  for (const c of recientes) { delete c.cierre; delete c.agradecimiento }
+  if (recientes[0]) { delete recientes[0].evaluacion; delete recientes[0].envio; delete recientes[0].costos }
   if (recientes[1]) {
     delete recientes[1].evaluacion
     recientes[1].temperaturas = {}
     delete recientes[1].envio
+    delete recientes[1].costos
+  }
+  // Sitios visitados hace más de seis meses, sin nueva jornada: deben aparecer como "para volver".
+  for (const [k, [nombre, dias, total]] of [['Fundación Ejemplo', 214, 26], ['Alcaldía Demo – Piso 1', 263, 19]].entries()) {
+    const fecha = sumar(hoy, -dias)
+    out.push({
+      id: `demo-volver-${k}`, nombre, fecha, horaInicio: '08:00', horaFin: '15:00', direccion: 'Calle 10 # 20-30', departamento: 'Antioquia', municipio: 'Medellín',
+      contacto: { nombre: 'Contacto ficticio', telefono: '300 000 0000', correo: 'contacto@ejemplo.invalid' }, tipoSitio: 'institucion',
+      bacteriologos: ['b2'], auxiliares: ['a2'], observaciones: '', historico: true,
+      evaluacion: { aptos: total - 3, diferidos: 3, reacciones: 0, cerrada: true, por: 'Importación' },
+      historial: [{ at: `${fecha}T08:00:00.000Z`, por: 'Importación', accion: 'Registro histórico importado' }],
+    })
   }
   out.push({
     id: 'demo-hoy', nombre: 'Hospital Ejemplo – Auditorio', fecha: hoy, horaInicio: '08:00', horaFin: '16:00',
@@ -98,6 +126,7 @@ export function generarDemo(hoy = hoyISO()) {
 export function backendDemo() {
   const { campanas, config } = generarDemo()
   const espera = (ms) => new Promise((r) => setTimeout(r, ms))
+  const archivos = new Map()
   return {
     soloLectura: false,
     demo: true,
@@ -110,5 +139,12 @@ export function backendDemo() {
     },
     async leer() { return null },
     async escribir() { await espera(280); return { sha: 'demo' + Math.random() } },
+    async subirArchivo(path, base64) { await espera(500); archivos.set(path, base64); return { sha: 'demo' + Math.random() } },
+    async leerArchivo(path) {
+      const b = archivos.get(path)
+      if (!b) throw new Error('En la demostración los archivos solo existen mientras la página siga abierta.')
+      return new Blob([Uint8Array.from(atob(b), (x) => x.charCodeAt(0))])
+    },
+    async borrarArchivo(path) { await espera(300); archivos.delete(path) },
   }
 }

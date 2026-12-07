@@ -1,4 +1,4 @@
-import { fechaDMA, totalDonantes } from './rules.js'
+import { estaCerrada, fechaDMA, totalCostos, totalDonantes } from './rules.js'
 
 // Neutraliza fórmulas: una dirección que empiece por "=" no debe ejecutarse al abrir en Excel.
 export function celda(v) {
@@ -32,7 +32,7 @@ export function csvSihevi(campanas) {
 
 export function csvIndicadores(campanas, nombrePersona) {
   return aCSV([
-    ['Fecha', 'Campaña', 'Bacteriólogo', 'Auxiliares', 'Donantes aptos', 'Diferidos', 'Total donantes', 'Reacciones', 'Clase de reacción', 'Lecturas T/H', 'Lecturas fuera de rango', 'Estado'],
+    ['Fecha', 'Campaña', 'Bacteriólogo', 'Auxiliares', 'Donantes aptos', 'Diferidos', 'Total donantes', 'Reacciones', 'Clase de reacción', 'Lecturas T/H', 'Lecturas fuera de rango', 'Costo total', 'Estado'],
     ...campanas.map((c) => {
       const ls = Object.values(c.temperaturas ?? {})
       return [
@@ -43,7 +43,8 @@ export function csvIndicadores(campanas, nombrePersona) {
         c.evaluacion?.cerrada ? totalDonantes(c.evaluacion) : '',
         c.evaluacion?.reacciones ?? '', c.evaluacion?.claseReaccion ?? '',
         ls.length, ls.filter((l) => l.tempOk === false || l.humOk === false).length,
-        c.cancelada ? 'Cancelada' : c.evaluacion?.cerrada ? 'Evaluada' : 'Abierta',
+        c.costos?.registrado ? totalCostos(c.costos) : '',
+        c.cancelada ? 'Cancelada' : estaCerrada(c) ? 'Cerrada' : c.evaluacion?.cerrada ? 'Evaluada' : 'Abierta',
       ]
     }),
   ])

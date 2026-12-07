@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Gota, Icon, Logo, ProveedorAvisos, Campo, ir, useRuta, useTema } from './ui.jsx'
+import { Gota, Icon, Logo, ProveedorAvisos, Campo, CampoClave, ir, useRuta, useTema } from './ui.jsx'
 import { abrir, agregarUsuario, cambiarContrasena, crearBoveda, desbloquear, llaveDesdeBase64, sellar, validarContrasena, MIN_CONTRASENA } from './lib/crypto.js'
 import { backendGitHub, escribirBoveda, leerBovedaAlDia, leerBovedaConToken, leerBovedaPublica, REPO } from './lib/github.js'
 import { crearStore, persistenciaCifrada } from './lib/store.js'
@@ -134,9 +134,7 @@ function Acceso({ entrar }) {
           <Campo etiqueta="Usuario">
             <input value={usuario} onChange={(e) => setUsuario(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck="false" required />
           </Campo>
-          <Campo etiqueta="Contraseña">
-            <input type="password" value={clave} onChange={(e) => setClave(e.target.value)} autoComplete="current-password" required />
-          </Campo>
+          <CampoClave etiqueta="Contraseña" value={clave} onChange={(e) => setClave(e.target.value)} autoComplete="current-password" required />
           {error && <p className="msg-error" role="alert"><Icon n="alerta" s={16} /> {error}</p>}
           <button className="btn btn-pri btn-grande" disabled={estado !== 'inicial' || boveda === null}>
             {estado === 'inicial' ? 'Entrar' : 'Abriendo…'}
@@ -197,17 +195,13 @@ function Instalacion({ volver }) {
       <h1>Primera instalación</h1>
       <p className="suave">Los tokens se cifran aquí mismo con su contraseña antes de guardarse. Nunca se almacenan en claro. Datos: <code>{REPO.owner}/{REPO.datos}</code>. Acceso: <code>{REPO.owner}/{REPO.acceso}</code>.</p>
       <form onSubmit={instalar} className="pila">
-        <Campo etiqueta="Token de solo lectura" ayuda="Fine-grained, Contents: Read-only, solo en el repositorio de datos.">
-          <input type="password" autoComplete="off" required {...c('lectura')} />
-        </Campo>
-        <Campo etiqueta="Token de escritura" ayuda="Fine-grained, Contents: Read and write, solo en los repositorios de datos y de acceso.">
-          <input type="password" autoComplete="off" required {...c('escritura')} />
-        </Campo>
+        <CampoClave etiqueta="Token de solo lectura" que="token" ayuda="Fine-grained, Contents: Read-only, solo en el repositorio de datos." autoComplete="off" required {...c('lectura')} />
+        <CampoClave etiqueta="Token de escritura" que="token" ayuda="Fine-grained, Contents: Read and write, solo en los repositorios de datos y de acceso." autoComplete="off" required {...c('escritura')} />
         <div className="rejilla-2">
           <Campo etiqueta="Su usuario"><input required autoCapitalize="none" autoComplete="off" {...c('usuario')} /></Campo>
           <Campo etiqueta="Su nombre"><input required {...c('nombre')} /></Campo>
-          <Campo etiqueta="Contraseña" ayuda={`Mínimo ${MIN_CONTRASENA} caracteres. Una frase larga es lo mejor.`}><input type="password" autoComplete="new-password" required {...c('clave')} /></Campo>
-          <Campo etiqueta="Repita la contraseña"><input type="password" autoComplete="new-password" required {...c('clave2')} /></Campo>
+          <CampoClave etiqueta="Contraseña" ayuda={`Mínimo ${MIN_CONTRASENA} caracteres. Una frase larga es lo mejor.`} autoComplete="new-password" required {...c('clave')} />
+          <CampoClave etiqueta="Repita la contraseña" autoComplete="new-password" required {...c('clave2')} />
         </div>
         {error && <p className="msg-error" role="alert"><Icon n="alerta" s={16} /> {error}</p>}
         <button className="btn btn-pri" disabled={estado !== 'form'}>{estado === 'form' ? 'Instalar' : 'Cifrando…'}</button>
@@ -240,8 +234,8 @@ function CambioContrasena({ sesion, store, alTerminar }) {
       <form className="tarjeta velo-caja pila" onSubmit={enviar}>
         <h2>Cree su contraseña</h2>
         <p className="suave">La contraseña temporal solo sirve para este primer ingreso.</p>
-        <Campo etiqueta="Nueva contraseña" ayuda={`Mínimo ${MIN_CONTRASENA} caracteres.`}><input type="password" autoComplete="new-password" value={a} onChange={(e) => setA(e.target.value)} autoFocus required /></Campo>
-        <Campo etiqueta="Repítala"><input type="password" autoComplete="new-password" value={b} onChange={(e) => setB(e.target.value)} required /></Campo>
+        <CampoClave etiqueta="Nueva contraseña" ayuda={`Mínimo ${MIN_CONTRASENA} caracteres.`} autoComplete="new-password" value={a} onChange={(e) => setA(e.target.value)} autoFocus required />
+        <CampoClave etiqueta="Repítala" autoComplete="new-password" value={b} onChange={(e) => setB(e.target.value)} required />
         {error && <p className="msg-error" role="alert"><Icon n="alerta" s={16} /> {error}</p>}
         <button className="btn btn-pri" disabled={ocupado}>{ocupado ? 'Guardando…' : 'Guardar'}</button>
       </form>

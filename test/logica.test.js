@@ -308,3 +308,97 @@ test('etapas: lo vencido solo aparece después de la fecha', () => {
   assert.equal(e.find((x) => x.id === 'evaluacion').vencido, true)
   assert.equal(etapas({ fecha: '2026-11-10' }, '2026-11-04').some((x) => x.vencido), false)
 })
+
+// ---------- Solicitudes de diciembre 2026 ----------
+import { describirCambios, estadoCampana, estaCerrada, faltantesCierre, mensajeAgradecimiento, numeroWhatsApp, requisitosCierre, sitiosParaVolver, sumarMeses, totalCostos } from '../src/lib/rules.js'
+import { permitido } from '../src/lib/catalogos.js'
+import { costos } from '../src/lib/kpis.js'
+
+const completa = (extra = {}) => ({
+  id: 'c', nombre: 'Sitio', fecha: '2026-11-01', sihevi: { registrada: true }, contacto: { nombre: 'Ana Ruiz', telefono: '300 123 4567' },
+  inventario: { cerrado: true }, temperaturas: { manana: { tempOk: true, humOk: null } },
+  envio: { salida: { unidades: 5 }, recibido: { unidades: 5 } }, evaluacion: { cerrada: true, aptos: 20, diferidos: 4 },
+  costos: { registrado: true, items: { refrigerios: { cantidad: '24', valor: '3000' }, transporte: { cantidad: '', valor: '100000' } } }, ...extra,
+})
+
+test('no se puede cerrar si falta algún dato', () => {
+  assert.deepEqual(faltantesCierre(completa(), '2026-11-04'), [])
+  assert.deepEqual(faltantesCierre(completa({ costos: undefined }), '2026-11-04').map((r) => r.id), ['costos'])
+  assert.deepEqual(faltantesCierre(completa({ contacto: { nombre: 'Ana' } }), '2026-11-04').map((r) => r.id), ['contacto'])
+  assert.ok(faltantesCierre(completa(), '2026-10-30').some((r) => r.id === 'fecha'), 'no se cierra antes de realizarse')
+  const fuera = completa({ temperaturas: { manana: { tempOk: false } } })
+  assert.deepEqual(faltantesCierre(fuera, '2026-11-04').map((r) => r.id), ['temperaturaRev'])
+  const difs = completa({ envio: { salida: { unidades: 5 }, recibido: { unidades: 4 } } })
+  assert.deepEqual(faltantesCierre(difs, '2026-11-04').map((r) => r.id), ['envioRev'])
+})
+
+test('solo el cierre explícito cierra la campaña; el histórico sigue cerrando con su evaluación', () => {
+  assert.equal(estadoCampana(completa(), '2026-11-04').id, 'lista')
+  assert.equal(estadoCampana(completa({ cierre: { at: 'x', por: 'y' } }), '2026-11-04').id, 'cerrada')
+  assert.equal(estadoCampana(completa({ cierre: null }), '2026-11-04').id, 'lista', 'reabierta')
+  assert.equal(estaCerrada({ historico: true, evaluacion: { cerrada: true } }), true)
+  assert.equal(requisitosCierre({ historico: true, evaluacion: {} }).length, 1)
+})
+
+test('permisos: Administración todo, Consulta nada, Registro según la configuración', () => {
+  assert.equal(permitido('admin', 'cancelar', { registro: {} }), true)
+  assert.equal(permitido('consulta', 'programar', { registro: {} }), false)
+  assert.equal(permitido('registro', 'cancelar', { registro: {} }), false, 'por defecto Registro no cancela')
+  assert.equal(permitido('registro', 'editar', undefined), false, 'por defecto Registro no edita')
+  assert.equal(permitido('registro', 'programar', undefined), true)
+  assert.equal(permitido('registro', 'cancelar', { registro: { cancelar: true } }), true)
+  assert.equal(permitido('registro', 'diligenciar', { registro: { diligenciar: false } }), false)
+})
+
+test('el store no concede permisos a quien solo lee', async () => {
+  const s = crearStore({ backend: { soloLectura: true, cargar: async () => ({ campanas: [], config: null }) }, sesion: { rol: 'admin' }, configInicial: {} })
+  assert.equal(s.puede('programar'), false)
+  const r = crearStore({ backend: { cargar: async () => ({ campanas: [], config: null }) }, sesion: { rol: 'registro' }, configInicial: { permisos: { registro: { cancelar: true } } } })
+  assert.equal(r.puede('cancelar'), true)
+  assert.equal(r.puede('auditar'), false)
+})
+
+test('sitios para volver: seis meses sin jornada y sin otra programada', () => {
+  assert.equal(sumarMeses('2026-08-31', 6), '2027-02-28')
+  assert.equal(sumarMeses('2026-05-15', 6), '2026-11-15')
+  const c = (id, nombre, fecha, extra) => ({ id, nombre, fecha, ...extra })
+  const lista = sitiosParaVolver([
+    c(1, 'Colegio A', '2026-05-01'),
+    c(2, 'colegio  a', '2026-02-01'),
+    c(3, 'Empresa B', '2026-05-01'), c(4, 'Empresa B', '2027-01-10'),
+    c(5, 'Clínica C', '2026-08-01'),
+    c(6, 'Parque D', '2026-04-01'), c(7, 'Parque D', '2026-12-20', { cancelada: true }),
+  ], '2026-12-07')
+  assert.deepEqual(lista.map((x) => x.c.id), [6, 1], 'sin B (programada), sin C (reciente); D aunque su próxima esté cancelada')
+  assert.equal(sitiosParaVolver([c(1, 'X', '2026-06-07')], '2026-12-07').length, 1, 'el día exacto ya cuenta')
+  assert.equal(sitiosParaVolver([c(1, 'X', '2026-06-08')], '2026-12-07').length, 0)
+})
+
+test('costos: subtotales, total y costo por donante aceptado', () => {
+  assert.equal(totalCostos(completa().costos), 24 * 3000 + 100000)
+  const k = costos([completa(), completa({ cancelada: true }), completa({ evaluacion: undefined })])
+  assert.equal(k.campanasConCostos, 2)
+  assert.equal(k.costoTotal, 2 * 172000)
+  assert.equal(k.costoPorAceptado, 172000 / 20, 'solo campañas con evaluación entran al costo por donante')
+  assert.equal(costos([]).costoTotal, null)
+})
+
+test('agradecimiento: cifras del contacto y número de WhatsApp colombiano', () => {
+  const m = mensajeAgradecimiento(completa(), '')
+  assert.match(m, /Hola, Ana\./)
+  assert.match(m, /20 donantes aceptados y 4 diferidos/)
+  assert.match(m, /24 personas/)
+  assert.equal(mensajeAgradecimiento(completa(), '{sitio}: {aceptados}/{diferidos} {otro}'), 'Sitio: 20/4 {otro}')
+  assert.equal(numeroWhatsApp('300 123 4567'), '573001234567')
+  assert.equal(numeroWhatsApp('+57 300 123 4567'), '573001234567')
+  assert.equal(numeroWhatsApp('604 444 1234'), null, 'un fijo no sirve para WhatsApp')
+})
+
+test('la auditoría registra qué cambió, con valor anterior y nuevo', () => {
+  const p = describirCambios(
+    { direccion: 'Calle 1', contacto: { telefono: '1' }, auxiliares: ['a1'] },
+    { direccion: 'Calle 2', contacto: { telefono: '2' }, auxiliares: ['a2'] },
+    (id) => ({ a1: 'Sofía', a2: 'Jorge' })[id],
+  )
+  assert.deepEqual(p, ['Dirección: «Calle 1» → «Calle 2»', 'Teléfono del responsable: «1» → «2»', 'Auxiliares: entra Jorge; sale Sofía'])
+})
